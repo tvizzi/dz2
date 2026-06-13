@@ -5,6 +5,49 @@ import (
 	"fmt"
 )
 
+type PaymentSystem struct {
+	Users        map[string]*User
+	Transactions []Transaction
+}
+
+func (p *PaymentSystem) AddUser(u *User) {
+	p.Users[u.ID] = u
+}
+
+func (p *PaymentSystem) AddTransaction(t Transaction) {
+	p.Transactions = append(p.Transactions, t)
+}
+
+type Transaction struct {
+	FromID string
+	ToID   string
+	Amount float64
+}
+
+func (p *PaymentSystem) ProcessingTransactions(fromId string, toId string, amount float64) {
+	if amount < 0 {
+		fmt.Println("Введите положительную сумму!")
+	}
+
+	if userFrom, ok := p.Users[fromId]; !ok {
+		fmt.Println("Нет такого отправителя, проверьте ID еще раз")
+	} else if userTo, ok := p.Users[toId]; !ok {
+		fmt.Println("Нет такого получателя, проверьте ID еще раз")
+	} else {
+		fmt.Println("Отправитель и получатель найдены, идет списание")
+		if userFrom.Balance >= amount {
+			userFrom.Withdraw(amount)
+			userTo.Deposit(amount)
+			fmt.Println("Списание у", userFrom.Name, "прошло успешно! Списание в размере:", amount, "Баланс:", userFrom.Balance)
+			fmt.Println("Поступление на счет", userTo.Name, "прошло успешно! Воступление в размере:", amount, "Баланс:", userTo.Balance)
+		} else {
+			fmt.Println("У отправителя недостаточно средств, операция невозможна")
+		}
+		p.Users[fromId] = userFrom
+		p.Users[toId] = userTo
+	}
+}
+
 type User struct {
 	ID      string
 	Name    string
@@ -34,27 +77,19 @@ func main() {
 	user1 := &User{ID: "one", Name: "Олег", Balance: 450}
 	user2 := &User{ID: "two", Name: "Серега", Balance: 0}
 
-	fmt.Println("Баланс олега до пополнения:", user1.Balance)
-	if err := user1.Deposit(400); err != nil {
-		fmt.Println(err)
+	paymentSystem := &PaymentSystem{
+		Users:        make(map[string]*User),
+		Transactions: make([]Transaction, 0),
 	}
-	fmt.Println("Баланс олега после пополнения:", user1.Balance)
+	paymentSystem.AddUser(user1)
+	paymentSystem.AddUser(user2)
 
-	fmt.Println("Баланс сереги до пополнения:", user2.Balance)
-	if err := user2.Deposit(10); err != nil {
-		fmt.Println(err)
-	}
-	fmt.Println("Баланс сереги после пополнения:", user2.Balance)
+	paymentSystem.AddTransaction(Transaction{FromID: "one", ToID: "two", Amount: 200})
+	paymentSystem.AddTransaction(Transaction{FromID: "two", ToID: "one", Amount: 2})
+	paymentSystem.AddTransaction(Transaction{FromID: "one", ToID: "two", Amount: 20})
 
-	fmt.Println("Баланс олега до снятия:", user1.Balance)
-	if err := user1.Withdraw(500); err != nil {
-		fmt.Println(err)
+	for _, t := range paymentSystem.Transactions {
+		paymentSystem.ProcessingTransactions(t.FromID, t.ToID, t.Amount)
 	}
-	fmt.Println("Баланс олега после снятия:", user1.Balance)
 
-	fmt.Println("Баланс сереги до снятия:", user2.Balance)
-	if err := user2.Withdraw(50); err != nil {
-		fmt.Println(err)
-	}
-	fmt.Println("Баланс сереги после снятия:", user2.Balance)
 }
