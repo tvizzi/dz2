@@ -9,6 +9,7 @@ import (
 type PaymentSystem struct {
 	Users        map[string]*User
 	Transactions []Transaction
+	mu           sync.Mutex
 }
 
 func (p *PaymentSystem) AddUser(u *User) {
@@ -20,6 +21,8 @@ func (p *PaymentSystem) AddTransaction(t Transaction) {
 }
 
 func (p *PaymentSystem) ProcessingTransactions(fromId string, toId string, amount float64) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if amount < 0 {
 		return errors.New("Введите положительную сумму!")
 	}
@@ -54,9 +57,12 @@ type User struct {
 	ID      string
 	Name    string
 	Balance float64
+	mu      sync.Mutex
 }
 
 func (u *User) Deposit(money float64) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
 	if money <= 0 {
 		return errors.New("сумма должна быть положительной")
 	}
@@ -66,6 +72,8 @@ func (u *User) Deposit(money float64) error {
 }
 
 func (u *User) Withdraw(money float64) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
 	if u.Balance >= money {
 		u.Balance -= money
 	} else {
