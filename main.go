@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"sync"
 )
 
 type PaymentSystem struct {
@@ -18,21 +19,15 @@ func (p *PaymentSystem) AddTransaction(t Transaction) {
 	p.Transactions = append(p.Transactions, t)
 }
 
-type Transaction struct {
-	FromID string
-	ToID   string
-	Amount float64
-}
-
-func (p *PaymentSystem) ProcessingTransactions(fromId string, toId string, amount float64) {
+func (p *PaymentSystem) ProcessingTransactions(fromId string, toId string, amount float64) error {
 	if amount < 0 {
-		fmt.Println("Введите положительную сумму!")
+		return errors.New("Введите положительную сумму!")
 	}
 
 	if userFrom, ok := p.Users[fromId]; !ok {
-		fmt.Println("Нет такого отправителя, проверьте ID еще раз")
+		return errors.New("Нет такого отправителя, проверьте ID еще раз")
 	} else if userTo, ok := p.Users[toId]; !ok {
-		fmt.Println("Нет такого получателя, проверьте ID еще раз")
+		return errors.New("Нет такого получателя, проверьте ID еще раз")
 	} else {
 		fmt.Println("Отправитель и получатель найдены, идет списание")
 		if userFrom.Balance >= amount {
@@ -46,6 +41,13 @@ func (p *PaymentSystem) ProcessingTransactions(fromId string, toId string, amoun
 		p.Users[fromId] = userFrom
 		p.Users[toId] = userTo
 	}
+	return nil
+}
+
+type Transaction struct {
+	FromID string
+	ToID   string
+	Amount float64
 }
 
 type User struct {
@@ -73,6 +75,16 @@ func (u *User) Withdraw(money float64) error {
 	return nil
 }
 
+func Worker(ch <-chan Transaction, wg *sync.WaitGroup, p *PaymentSystem) {
+	defer wg.Done()
+
+	for t := range ch {
+		if err := p.ProcessingTransactions(t.FromID, t.ToID, t.Amount); err != nil {
+			fmt.Println("Произошла ошибка:", err)
+		}
+	}
+}
+
 func main() {
 	user1 := &User{ID: "one", Name: "Олег", Balance: 450}
 	user2 := &User{ID: "two", Name: "Серега", Balance: 0}
@@ -88,8 +100,21 @@ func main() {
 	paymentSystem.AddTransaction(Transaction{FromID: "two", ToID: "one", Amount: 2})
 	paymentSystem.AddTransaction(Transaction{FromID: "one", ToID: "two", Amount: 20})
 
-	for _, t := range paymentSystem.Transactions {
-		paymentSystem.ProcessingTransactions(t.FromID, t.ToID, t.Amount)
+	ch := make(chan Transaction, len(paymentSystem.Transactions))
+
+	var wg sync.WaitGroup
+
+	for i := 0; i <= 5; i++ {
+		wg.Add(1)
+		go Worker(ch, &wg, paymentSystem)
 	}
+
+	for _, t := range paymentSystem.Transactions {
+		ch <- t
+	}
+
+	close(ch)
+
+	wg.Wait()
 
 }
