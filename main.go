@@ -3,11 +3,13 @@ package main
 import (
 	"errors"
 	"fmt"
+	"sync"
 )
 
 type PaymentSystem struct {
 	Users        map[string]*User
 	Transactions []Transaction
+	mu           sync.Mutex
 }
 
 func (p *PaymentSystem) AddUser(u *User) {
@@ -18,21 +20,17 @@ func (p *PaymentSystem) AddTransaction(t Transaction) {
 	p.Transactions = append(p.Transactions, t)
 }
 
-type Transaction struct {
-	FromID string
-	ToID   string
-	Amount float64
-}
-
-func (p *PaymentSystem) ProcessingTransactions(fromId string, toId string, amount float64) {
+func (p *PaymentSystem) ProcessingTransactions(fromId string, toId string, amount float64) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if amount < 0 {
-		fmt.Println("Введите положительную сумму!")
+		return errors.New("Введите положительную сумму!")
 	}
 
 	if userFrom, ok := p.Users[fromId]; !ok {
-		fmt.Println("Нет такого отправителя, проверьте ID еще раз")
+		return errors.New("Нет такого отправителя, проверьте ID еще раз")
 	} else if userTo, ok := p.Users[toId]; !ok {
-		fmt.Println("Нет такого получателя, проверьте ID еще раз")
+		return errors.New("Нет такого получателя, проверьте ID еще раз")
 	} else {
 		fmt.Println("Отправитель и получатель найдены, идет списание")
 		if userFrom.Balance >= amount {
@@ -46,15 +44,25 @@ func (p *PaymentSystem) ProcessingTransactions(fromId string, toId string, amoun
 		p.Users[fromId] = userFrom
 		p.Users[toId] = userTo
 	}
+	return nil
+}
+
+type Transaction struct {
+	FromID string
+	ToID   string
+	Amount float64
 }
 
 type User struct {
 	ID      string
 	Name    string
 	Balance float64
+	mu      sync.Mutex
 }
 
 func (u *User) Deposit(money float64) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
 	if money <= 0 {
 		return errors.New("сумма должна быть положительной")
 	}
@@ -64,6 +72,8 @@ func (u *User) Deposit(money float64) error {
 }
 
 func (u *User) Withdraw(money float64) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
 	if u.Balance >= money {
 		u.Balance -= money
 	} else {
@@ -71,6 +81,16 @@ func (u *User) Withdraw(money float64) error {
 	}
 
 	return nil
+}
+
+func Worker(ch <-chan Transaction, wg *sync.WaitGroup, p *PaymentSystem) {
+	defer wg.Done()
+
+	for t := range ch {
+		if err := p.ProcessingTransactions(t.FromID, t.ToID, t.Amount); err != nil {
+			fmt.Println("Произошла ошибка:", err)
+		}
+	}
 }
 
 func main() {
@@ -88,8 +108,21 @@ func main() {
 	paymentSystem.AddTransaction(Transaction{FromID: "two", ToID: "one", Amount: 2})
 	paymentSystem.AddTransaction(Transaction{FromID: "one", ToID: "two", Amount: 20})
 
-	for _, t := range paymentSystem.Transactions {
-		paymentSystem.ProcessingTransactions(t.FromID, t.ToID, t.Amount)
+	ch := make(chan Transaction, len(paymentSystem.Transactions))
+
+	var wg sync.WaitGroup
+
+	for i := 0; i <= 5; i++ {
+		wg.Add(1)
+		go Worker(ch, &wg, paymentSystem)
 	}
+
+	for _, t := range paymentSystem.Transactions {
+		ch <- t
+	}
+
+	close(ch)
+
+	wg.Wait()
 
 }
